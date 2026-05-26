@@ -26,9 +26,6 @@ class EventSender(Generic[MessageType]):
             self.prefix += '.'
         self.serializer = serializer
 
-    def send(self, name: str, data: MessageType):
-        path = self.prefix + name.lower().lstrip('.')
-        retry_call(self.client.publish, path, self.serializer(data))
 
 
 class PubSubWorkerThread(threading.Thread):
@@ -47,40 +44,6 @@ class PubSubWorkerThread(threading.Thread):
         self._running = threading.Event()
         self.skip_first_refresh = skip_first_refresh
 
-    def run(self):
-        if self._running.is_set():
-            return
-        self._running.set()
-
-        pubsub: PubSub = self.watcher.pubsub
-        ping = self.watcher.client.ping
-        sleep_time = 1
-        initialized = set()
-
-        while self._running.is_set():
-            try:
-                message = pubsub.get_message(ignore_subscribe_messages=False, timeout=sleep_time)
-                if message is not None and message['type'] == 'psubscribe':
-                    channel = message.get("channel")
-                    if channel is None:
-                        continue
-
-                    if self.skip_first_refresh and channel not in initialized:
-                        initialized.add(channel)
-                        continue
-
-                    handler = pubsub.patterns.get(channel, None)
-                    if handler:
-                        handler(None)
-
-            except BaseException as exception:
-                # Present the error
-                logger.error(f"Exception in pubsub watcher: {exception}")
-
-                # Wait until we can reach the server
-                retry_call(ping)
-
-        pubsub.close()
 
     def stop(self):
         # trip the flag so the run loop exits. the run loop will
@@ -99,12 +62,6 @@ class EventWatcher(Generic[MessageType]):
         self.skip_first_refresh = True
 
     def register(self, path: str, callback: Callable[[MessageType | None], None]):
-        def _callback(message: Optional[dict[str, Any]]):
-            if message is None:
-                callback(None)
-            elif message['type'] == 'pmessage':
-                data = self.deserializer(message.get('data', ''))
-                callback(data)
         retry_call(self.pubsub.psubscribe, **{path.lower(): _callback})
 
     def start(self):

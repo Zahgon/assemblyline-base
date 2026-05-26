@@ -64,29 +64,5 @@ def get_digests_for_file(path: str, blocksize: int = DEFAULT_BLOCKSIZE, calculat
     return result
 
 
-def get_md5_for_file(path: str, blocksize: int = DEFAULT_BLOCKSIZE) -> str:
-    md5 = hashlib.md5()
-    with open(path, 'rb') as f:
-        data = f.read(blocksize)
-        length = len(data)
-
-        while length > 0:
-            md5.update(data)
-            data = f.read(blocksize)
-            length = len(data)
-
-        return md5.hexdigest()
 
 
-def get_sha256_for_file(path: str, blocksize: int = DEFAULT_BLOCKSIZE) -> str:
-    sha256 = hashlib.sha256()
-    with open(path, 'rb') as f:
-        data = f.read(blocksize)
-        length = len(data)
-
-        while length > 0:
-            sha256.update(data)
-            data = f.read(blocksize)
-            length = len(data)
-
-        return sha256.hexdigest()

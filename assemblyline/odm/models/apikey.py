@@ -24,9 +24,3 @@ class Apikey(odm.Model):
 def get_apikey_id(keyname:str , uname:str):
     return APIKEY_ID_FORMAT.format(keyname, uname)
 
-def split_apikey_id(key_id: str):
-    data = key_id.split(APIKEY_ID_DELIMETER)
-    username = data[1]
-    keyname = data[0]
-
-    return keyname, username

@@ -111,84 +111,19 @@ class ESStore(object):
     def now(self):
         return self.DATE_FORMAT['NOW']
 
-    @property
-    def ms(self):
-        return self.DATE_FORMAT['MILLISECOND']
 
-    @property
-    def us(self):
-        return self.DATE_FORMAT['MICROSECOND']
 
-    @property
-    def ns(self):
-        return self.DATE_FORMAT['NANOSECOND']
 
-    @property
-    def year(self):
-        return self.DATE_FORMAT['YEAR']
 
-    @property
-    def month(self):
-        return self.DATE_FORMAT['MONTH']
 
-    @property
-    def week(self):
-        return self.DATE_FORMAT['WEEK']
 
-    @property
-    def day(self):
-        return self.DATE_FORMAT['DAY']
 
-    @property
-    def hour(self):
-        return self.DATE_FORMAT['HOUR']
 
-    @property
-    def minute(self):
-        return self.DATE_FORMAT['MINUTE']
 
-    @property
-    def second(self):
-        return self.DATE_FORMAT['SECOND']
 
-    @property
-    def date_separator(self):
-        return self.DATE_FORMAT['SEPARATOR']
 
-    def _test_elastic_minimum_version(self):
-        if not self.is_supported_version(self.MIN_ELASTIC_VERSION):
-            raise UnsupportedElasticVersion(f"Elastic version {self.es_version} is not supported by Assemblyline. "
-                                            f"Upgrade to Elastic {self.MIN_ELASTIC_VERSION} at minimum.")
 
-    def is_supported_version(self, min):
-        return self.es_version >= version.parse(min)
 
-    def switch_user(self, username):
-        if username not in ALT_ELASTICSEARCH_USERS:
-            log.warning(f"Unknown alternative user '{username}' to switch to for Elasticsearch")
-            return
-
-        if username == "plumber":
-            # Ensure roles for "plumber" user are created
-            self.with_retries(
-                self.client.security.put_role,
-                name="manage_tasks",
-                indices=[{"names": [".tasks"], "privileges": ["all"], "allow_restricted_indices": True}])
-
-            # Initialize/update 'plumber' user in Elasticsearch to perform cleanup
-            password = generate_random_secret()
-            self.with_retries(
-                self.client.security.put_user,
-                username=username,
-                password=password,
-                roles=["manage_tasks", "superuser"]
-            )
-
-        # Modify the client details for next reconnect
-        self._hosts = [h.replace(f"{urlparse(h).username}:{urlparse(h).password}",
-                                 f"{username}:{password}") for h in self._hosts]
-        self.client.close()
-        self.connection_reset()
 
     def connection_reset(self):
         self.client = elasticsearch.Elasticsearch(hosts=self._hosts,
@@ -214,17 +149,8 @@ class ESStore(object):
                 out.append(parsed.hostname or parsed.path)
             return out
 
-    def get_models(self):
-        return self._models
 
-    def is_closed(self):
-        return self._closed
 
-    def ping(self):
-        try:
-            return self.client.ping()
-        except Exception:
-            return False
 
     def register(self, name: str, model_class=None):
         name_match = re.match(r'[a-z0-9_]*', name)
@@ -252,57 +178,7 @@ class ESStore(object):
 
         return value
 
-    def task_cleanup(self, deleteable_task_age=0, max_tasks=None):
-        # Create the query to delete the tasks
-        #   NOTE: This will delete up to 'max_tasks' completed tasks older then a 'deleteable_task_age'
-        q = f"completed:true AND task.start_time_in_millis:<{now(-1 * deleteable_task_age) * 1000}"
 
-        # Create a new task to delete expired tasks
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            task = self.with_retries(self.client.delete_by_query, index='.tasks',
-                                     q=q, wait_for_completion=False, conflicts='proceed',
-                                     max_docs=max_tasks)
-
-        # Wait until the tasks deletion task is over
-        res = self._get_task_results(task)
-
-        # return the number of deleted items
-        return res['deleted']
-
-    def _get_task_results(self, task, retry_function=None):
-        # This function is only used to wait for a asynchronous task to finish in a graceful manner without
-        #  timing out the elastic client. You can create an async task for long running operation like:
-        #   - update_by_query
-        #   - delete_by_query
-        #   - reindex ...
-        if retry_function is None:
-            retry_function = self.with_retries
-
-        res = None
-        while res is None:
-            try:
-                res = retry_function(self.client.tasks.get, task_id=task['task'],
-                                     wait_for_completion=True, timeout='5s')
-            except elasticsearch.ApiError as e:
-                err_code = e.status_code
-                msg = e.message
-                if (err_code == 500 or err_code == '500') and msg in TIMEOUT_MESSAGES:
-                    pass
-                else:
-                    raise
-
-            except elasticsearch.exceptions.TransportError as e:
-                err_code, msg, _ = e.args
-                if (err_code == 500 or err_code == '500') and msg in TIMEOUT_MESSAGES:
-                    pass
-                else:
-                    raise
-
-        try:
-            return res['response']
-        except KeyError:
-            return res['task']['status']
 
     def with_retries(self, func, *args, raise_conflicts=False, **kwargs):
         """

@@ -98,9 +98,3 @@ class SuricataImporter(object):
         else:
             raise Exception(f"File {cur_file} does not exists.")
 
-    def import_files(self, files, default_status="TESTING"):
-        output = {}
-        for cur_file in files:
-            output[cur_file] = self.import_file(cur_file, default_status=default_status)
-
-        return output

@@ -50,22 +50,6 @@ class TimeExpiredCache(Generic[T]):
         with self.lock:
             return 'TimeExpiredCache(%s): %s' % (self.timeout, str(self.cache.keys()))
 
-    def _process_timeouts(self):
-        while True:
-            time.sleep(self.expiry_rate)
-            current_time = time.time()
-            index = 0
-
-            with self.lock:
-                for t, k in self.timeout_list:
-                    if t >= current_time:
-                        break
-
-                    index += 1
-
-                    self.cache.pop(k, None)
-
-                self.timeout_list = self.timeout_list[index:]
 
     def add(self, key: Hashable, data: T):
         with self.lock:

@@ -27,17 +27,6 @@ class TransportLocal(Transport):
         self.base = base
         self.host = "localhost"
 
-        def local_normalize(path):
-            # If they've provided an absolute path. Leave it a is.
-            if path.startswith('/'):
-                s = path
-            # Relative paths
-            elif '/' in path or len(path) != 64:
-                s = _join(self.base, path)
-            else:
-                s = _join(self.base, normalize_srl_path(path))
-            self.log.debug('local normalized: %s -> %s', path, s)
-            return s
 
         if not normalize:
             normalize = local_normalize
@@ -138,29 +127,8 @@ class TransportLocal(Transport):
     def __str__(self):
         return 'file://{}'.format(self.base)
 
-    def _denormalize(self, name):
-        if NORMALIZED.fullmatch(name):
-            return name.split('/')[-1]
-        return name
 
-    def list(self, prefix: Optional[str] = None) -> Iterable[str]:
-        for name in self._list(self.base, prefix, prefix):
-            yield self._denormalize(name)
 
-    def _list(self, path: str, dir_prefix: Optional[str], file_prefix: Optional[str]) -> Iterable[str]:
-        for listed in os.listdir(path):
-            listed_path = os.path.join(path, listed)
-            if os.path.isdir(listed_path):
-                if dir_prefix:
-                    if listed.startswith(dir_prefix) or dir_prefix.startswith(listed):
-                        for subfile in self._list(listed_path, dir_prefix[len(listed):], file_prefix):
-                            yield os.path.join(listed, subfile)
-                else:
-                    for subfile in self._list(listed_path, None, file_prefix):
-                        yield os.path.join(listed, subfile)
-            if os.path.isfile(listed_path):
-                if not file_prefix or listed.startswith(file_prefix) or not dir_prefix or listed.startswith(dir_prefix):
-                    yield listed
 
 
 ###############################

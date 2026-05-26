@@ -40,23 +40,11 @@ class TransportHTTP(Transport):
         else:
             self.auth = None
 
-        def http_normalize(path):
-            if '/' in path or len(path) != 64:
-                s = posixpath.join(self.base, path)
-            else:
-                s = posixpath.join(self.base, normalize_srl_path(path))
-
-            return "{scheme}://{host}:{port}{path}".format(scheme=scheme, host=host, port=port, path=s)
 
         self._session = None
 
         super(TransportHTTP, self).__init__(normalize=http_normalize, read_only=read_only)
 
-    @property
-    def session(self):
-        if self._session is None:
-            self._session = requests.Session()
-        return self._session
 
     def __str__(self):
         out = "%s://" % self.scheme

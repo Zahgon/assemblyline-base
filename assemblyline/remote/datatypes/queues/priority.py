@@ -52,8 +52,6 @@ class PriorityQueue(Generic[T]):
     def delete(self):
         retry_call(self.c.delete, self.name)
 
-    def length(self):
-        return retry_call(self.c.zcard, self.name)
 
     def pop(self, num=None):
         if num is not None and num <= 0:
@@ -69,13 +67,7 @@ class PriorityQueue(Generic[T]):
 
     def blocking_pop(self, timeout=0, low_priority=False):
         """When only one item is requested, blocking is is possible."""
-        if low_priority:
-            result = retry_call(self.c.bzpopmax, self.name, timeout)
-        else:
-            result = retry_call(self.c.bzpopmin, self.name, timeout)
-        if result:
-            return decode(result[1][SORTING_KEY_LEN:])
-        return None
+        pass
 
     def dequeue_range(self, lower_limit='', upper_limit='', skip=0, num=1) -> list[T]:
         """Dequeue a number of elements, within a specified range of scores.
@@ -90,32 +82,13 @@ class PriorityQueue(Generic[T]):
         :param num: Maximum number of elements to dequeue.
         :return: list
         """
-        results = retry_call(self._deque_range, keys=[self.name], args=[lower_limit, upper_limit, skip, num])
-        return [decode(res[SORTING_KEY_LEN:]) for res in results]
+        pass
 
-    def push(self, priority: int, data: T, vip=None):
-        vip = 0 if vip else 9
-        value = f"{vip}{f'{int(time.time()*1000000):020}'}{json.dumps(data)}"
-        retry_call(self.c.zadd, self.name, {value: -priority})
-        return value
 
-    def rank(self, raw_value):
-        return retry_call(self.c.zrank, self.name, raw_value)
 
     def remove(self, raw_value):
         return retry_call(self.c.zrem, self.name, raw_value)
 
-    def unpush(self, num=None) -> Union[list[T], Optional[T]]:
-        if num is not None and num <= 0:
-            return []
-
-        if num:
-            return [decode(s[0][SORTING_KEY_LEN:]) for s in retry_call(self.c.zpopmax, self.name, num)]
-        else:
-            ret_val = retry_call(self.c.zpopmax, self.name, 1)
-            if ret_val:
-                return decode(ret_val[0][0][SORTING_KEY_LEN:])
-            return None
 
 
 class UniquePriorityQueue(PriorityQueue):
@@ -136,7 +109,7 @@ class UniquePriorityQueue(PriorityQueue):
         Returns:
             Number of _NEW_ elements in the queue after the operation.
         """
-        return retry_call(self.c.zadd, self.name, {json.dumps(data): -priority})
+        pass
 
     def pop(self, num=None):
         if num is not None and num <= 0:
@@ -150,17 +123,6 @@ class UniquePriorityQueue(PriorityQueue):
                 return decode(ret_val[0][0])
             return None
 
-    def unpush(self, num=None):
-        if num is not None and num <= 0:
-            return []
-
-        if num:
-            return [decode(s[0]) for s in retry_call(self.c.zpopmax, self.name, num)]
-        else:
-            ret_val = retry_call(self.c.zpopmax, self.name, 1)
-            if ret_val:
-                return decode(ret_val[0][0])
-            return None
 
     def dequeue_range(self, lower_limit='', upper_limit='', skip=0, num=1):
         """Dequeue a number of elements, within a specified range of scores.
@@ -175,33 +137,11 @@ class UniquePriorityQueue(PriorityQueue):
         :param num: Maximum number of elements to dequeue.
         :return: list
         """
-        results = retry_call(self._deque_range, keys=[self.name], args=[lower_limit, upper_limit, skip, num])
-        return [decode(res) for res in results]
+        pass
 
 
-def select(*queues, **kw):
-    timeout = kw.get('timeout', 0)
-    if len(queues) < 1:
-        raise TypeError('At least one queue must be specified')
-    if any(type(q) != PriorityQueue for q in queues):
-        raise TypeError('Only NamedQueues supported')
-
-    c = queues[0].c
-    response = retry_call(c.bzpopmin, [q.name for q in queues], timeout)
-
-    if not response:
-        return response
-
-    return response[0].decode('utf-8'), json.loads(response[1][SORTING_KEY_LEN:])
 
 
 def length(*queues: PriorityQueue) -> list[int]:
     """Utility function for batch reading queue lengths."""
-    if not queues:
-        return []
-    pipeline = queues[0].c.pipeline(transaction=False)
-
-    for que in queues:
-        pipeline.zcard(que.name)
-
-    return retry_call(pipeline.execute)
+    pass

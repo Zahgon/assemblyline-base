@@ -43,23 +43,15 @@ class Set(object):
 
     def limited_add(self, value, size_limit):
         """Add a single value to the set, but only if that wouldn't make the set grow past a given size."""
-        return retry_call(self._limited_add, keys=[self.name], args=[json.dumps(value), size_limit])
+        pass
 
-    def exist(self, value):
-        return retry_call(self.c.sismember, self.name, json.dumps(value))
 
-    def length(self):
-        return retry_call(self.c.scard, self.name)
 
-    def members(self):
-        return [json.loads(s) for s in retry_call(self.c.smembers, self.name)]
 
     def remove(self, *values):
         return retry_call(self.c.srem, self.name,
                           *[json.dumps(v) for v in values])
 
-    def drop(self, value):
-        return retry_call(self._drop_card, args=[value])
 
     def random(self, num=None):
         ret_val = retry_call(self.c.srandmember, self.name, num)
@@ -72,8 +64,6 @@ class Set(object):
         data = retry_call(self.c.spop, self.name)
         return json.loads(data) if data else None
 
-    def pop_all(self):
-        return [json.loads(s) for s in retry_call(self.c.spop, self.name, self.length())]
 
     def delete(self):
         retry_call(self.c.delete, self.name)

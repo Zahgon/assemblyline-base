@@ -165,8 +165,6 @@ def get_random_directory(smin: int = 2, smax: int = 6) -> str:
     return "/".join([get_random_word().lower() for _ in range(random.randint(smin, smax))])
 
 
-def get_random_string(smin: int = 4, smax: int = 24) -> str:
-    return "".join([random.choice(ALPHA) for _ in range(random.randint(smin, smax))])
 
 
 def get_random_email() -> str:

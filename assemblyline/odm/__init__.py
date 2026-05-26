@@ -18,10 +18,6 @@ These can be used like the type objects they wrap, but will provide better hints
 """
 
 
-def description(text):
-    def _fn(obj):
-        obj.description = text
-    return _fn
 
 
 def keyword(*args, **kwargs) -> str:

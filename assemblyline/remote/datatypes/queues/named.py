@@ -34,28 +34,9 @@ class NamedQueue(Generic[T]):
     def __len__(self):
         return self.length()
 
-    def length(self):
-        return retry_call(self.c.llen, self.name)
 
-    def peek_next(self) -> Optional[T]:
-        response = retry_call(self.c.lrange, self.name, 0, 0)
 
-        if response:
-            return json.loads(response[0])
-        return None
 
-    def content(self) -> list[T]:
-        response = retry_call(self.c.lrange, self.name, 0, -1)
-        if response:
-            return [json.loads(resp) for resp in response]
-        return []
-
-    def pop_batch(self, size) -> list[T]:
-        response = retry_call(self.c.lpop, self.name, size)
-
-        if not response:
-            return []
-        return [json.loads(r) for r in response]
 
     def pop(self, blocking: bool = True, timeout: int = 0) -> Optional[T]:
         if blocking:
@@ -71,29 +52,9 @@ class NamedQueue(Generic[T]):
         else:
             return json.loads(response)
 
-    def push(self, *messages: T):
-        for message in messages:
-            retry_call(self.c.rpush, self.name, json.dumps(message))
-        self._conditional_expire()
 
     def unpop(self, *messages: T):
         """Put all messages passed back at the head of the FIFO queue."""
-        for message in messages:
-            retry_call(self.c.lpush, self.name, json.dumps(message))
-        self._conditional_expire()
+        pass
 
 
-def select(*queues, **kw):
-    timeout = kw.get('timeout', 0)
-    if len(queues) < 1:
-        raise TypeError('At least one queue must be specified')
-    if any(type(q) != NamedQueue for q in queues):
-        raise TypeError('Only NamedQueues supported')
-
-    c = queues[0].c
-    response = retry_call(c.blpop, [q.name for q in queues], timeout)
-
-    if not response:
-        return response
-
-    return response[0].decode('utf-8'), json.loads(response[1])

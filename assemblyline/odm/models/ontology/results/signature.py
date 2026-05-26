@@ -39,8 +39,4 @@ class Signature(odm.Model):
     malware_families = odm.Optional(odm.List(odm.Text()), description="List of malware families of the signature")
     signature_id = odm.Optional(odm.Text(), description="ID of signature")
 
-    def get_oid(data: dict):
-        return f"signature_{get_dict_fingerprint_hash({key: data.get(key) for key in OID_PARTS})}"
 
-    def get_tag(data: dict):
-        return '.'.join([data.get(key) for key in TAG_PARTS])

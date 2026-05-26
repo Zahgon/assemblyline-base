@@ -91,15 +91,6 @@ class TransportAzure(Transport):
                         self.log.info('Failed to create container, we\'re most likely in read only mode')
                         read_only = True
 
-        def azure_normalize(path):
-            # flatten path to just the basename
-            if not allow_directory_access:
-                path = os.path.basename(path)
-
-            if self.base_path:
-                return os.path.join(self.base_path, path)
-            else:
-                return path
 
         super(TransportAzure, self).__init__(normalize=azure_normalize, read_only=read_only)
 
@@ -220,6 +211,3 @@ class TransportAzure(Transport):
                 if not isinstance(error.cause, ResourceExistsError):
                     raise
 
-    def list(self, prefix: Optional[str] = None) -> Iterable[str]:
-        for blob in self.container_client.list_blobs(name_starts_with=prefix):
-            yield blob['name']

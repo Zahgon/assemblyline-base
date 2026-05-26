@@ -584,26 +584,14 @@ class Classification(object):
         Returns:
             The classification in the specified format
         """
-        return self.UNRESTRICTED
+        pass
 
     def get_parsed_classification_definition(self) -> Dict:
         """
         Returns all dictionary of all the variables inside the classification object that will be used
         to enforce classification throughout the system.
         """
-        from copy import deepcopy
-        out = deepcopy(self.__dict__)
-        out['levels_map'].pop("INV", None)
-        out['levels_map'].pop(str(self.INVALID_LVL), None)
-        out['levels_map_stl'].pop("INV", None)
-        out['levels_map_lts'].pop("INVALID", None)
-        out['levels_map'].pop("NULL", None)
-        out['levels_map'].pop(str(self.NULL_LVL), None)
-        out['levels_map_stl'].pop("NULL", None)
-        out['levels_map_lts'].pop("NULL", None)
-        out.pop('_classification_cache', None)
-        out.pop('_classification_cache_short', None)
-        return out
+        pass
 
     def get_access_control_parts(self, c12n: str, user_classification: bool = False) -> Dict:
         """
@@ -641,28 +629,19 @@ class Classification(object):
         """
         Returns a list of the different possible REQUIRED parts
         """
-        if not self.enforce or self.invalid_mode:
-            return []
-
-        return self.access_req_map_stl.keys()
+        pass
 
     def get_access_control_groups(self) -> Union[KeysView, List]:
         """
         Returns a list of the different possible GROUPS
         """
-        if not self.enforce or self.invalid_mode:
-            return []
-
-        return self.groups_map_stl.keys()
+        pass
 
     def get_access_control_subgroups(self) -> Union[KeysView, List]:
         """
         Returns a list of the different possible SUBGROUPS
         """
-        if not self.enforce or self.invalid_mode:
-            return []
-
-        return self.subgroups_map_stl.keys()
+        pass
 
     def intersect_user_classification(self, user_c12n_1: str, user_c12n_2: str, long_format: bool = True) -> str:
         """
@@ -677,27 +656,7 @@ class Classification(object):
         Returns:
             Intersected classification in the desired format
         """
-        if not self.enforce or self.invalid_mode:
-            return self.UNRESTRICTED
-
-        if user_c12n_1 is None:
-            return user_c12n_2
-        if user_c12n_2 is None:
-            return user_c12n_1
-
-        lvl_idx_1, req_1, groups_1, subgroups_1 = self._get_classification_parts(user_c12n_1, long_format=long_format)
-        lvl_idx_2, req_2, groups_2, subgroups_2 = self._get_classification_parts(user_c12n_2, long_format=long_format)
-
-        req = list(set(req_1) & set(req_2))
-        groups = list(set(groups_1) & set(groups_2))
-        subgroups = list(set(subgroups_1) & set(subgroups_2))
-
-        return self._get_normalized_classification_text(min(lvl_idx_1, lvl_idx_2),
-                                                        req,
-                                                        groups,
-                                                        subgroups,
-                                                        long_format=long_format,
-                                                        skip_auto_select=True)
+        pass
 
     def is_accessible(self, user_c12n: str, c12n: str, ignore_invalid: bool = False) -> bool:
         """
@@ -949,23 +908,7 @@ class Classification(object):
         Returns:
             The classification that would give access to the most data
         """
-        if not self.enforce or self.invalid_mode:
-            return self.UNRESTRICTED
-
-        if c12n_1 is None:
-            return c12n_2
-        if c12n_2 is None:
-            return c12n_1
-
-        lvl_idx_1, req_1, groups_1, subgroups_1 = self._get_classification_parts(c12n_1, long_format=long_format)
-        lvl_idx_2, req_2, groups_2, subgroups_2 = self._get_classification_parts(c12n_2, long_format=long_format)
-
-        req = list(set(req_1) | set(req_2))
-        groups = list(set(groups_1) | set(groups_2))
-        subgroups = list(set(subgroups_1) | set(subgroups_2))
-
-        return self._get_normalized_classification_text(max(lvl_idx_1, lvl_idx_2), req, groups, subgroups,
-                                                        long_format=long_format, skip_auto_select=True)
+        pass
 
 
 if __name__ == "__main__":

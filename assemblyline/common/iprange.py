@@ -7,20 +7,10 @@ from struct import pack, unpack
 # similar invasive change) take a look at using PySubnetTree and extending it
 # to allow arbitrary ranges instead.
 
-def _convert(ip):
-    return unpack('!I', inet_aton(ip))[0]
 
 
-def _next(lower, upper):
-    size = 2
-    while lower + size - 1 <= upper and _valid(lower, lower + size - 1):
-        size *= 2
-
-    return int(size / 2)
 
 
-def _valid(lower, upper):
-    return lower & (upper - lower) == 0
 
 
 # noinspection PyPep8Naming
@@ -28,10 +18,6 @@ class _dict(dict):
     pass
 
 
-def ip_to_int(ip):
-    if type(ip) == int:
-        return ip
-    return _convert(ip)
 
 
 # noinspection PyTypeChecker
@@ -42,48 +28,10 @@ class RangeTable(object):
         self.clear()
         self._trie = _dict()
 
-    def _add_cidr(self, lower, upper, value):
-        if not _valid(lower, upper):
-            # The public add_range method should ensure this never happens.
-            raise Exception("invalid range: %d-%d" % (lower, upper))
 
-        size = upper - lower
-        points = 3 - int(log(size + 1, 256))
 
-        lower = self._to_path(lower)
-        upper = self._to_path(upper)
 
-        for x in range(lower[points], upper[points] + 1):
-            self._add_path(lower[:points] + (x,), value)
 
-    def _add_path(self, path, value):
-        trie = self._trie
-        for point in path[:-1]:
-            d = trie.get(point, _dict())
-            if not isinstance(d, _dict):
-                prev = d
-                d = _dict()
-                d.update({x: prev for x in range(0, 256)})
-            trie[point] = d
-            trie = d
-        trie[path[-1]] = value
-
-    def _add_range(self, lower, upper, value):
-        while lower <= upper:
-            size = _next(lower, upper)
-            self._add_cidr(lower, lower + size - 1, value)
-            lower += size
-
-    def _follow_path(self, path):
-        entry = self._trie
-        while isinstance(entry, _dict):
-            entry = entry.get(path[0], None)
-            path = path[1:]
-        return entry
-
-    @staticmethod
-    def _to_path(integer):
-        return unpack('B' * 4, pack('!I', integer))
 
     def __getitem__(self, key):
         return self._follow_path(self._to_path(ip_to_int(key)))
@@ -109,16 +57,6 @@ class RangeTable(object):
 
         self._add_range(span[0], span[1], value)
 
-    def add_range(self, lower, upper, value):
-        lower = ip_to_int(lower)
-        upper = ip_to_int(upper)
-
-        self._add_range(lower, upper, value)
-
-        while lower <= upper:
-            size = _next(lower, upper)
-            self._add_cidr(lower, lower + size - 1, value)
-            lower += size
 
     def clear(self):
         self._trie = _dict()  # pylint:disable=W0201

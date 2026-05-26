@@ -79,8 +79,6 @@ def iso_to_epoch(ts: str, hp: bool = False) -> float:
         return (dt - EPOCH).total_seconds() + _timestamp_to_ms(ts)
 
 
-def iso_to_local(ts: str) -> str:
-    return epoch_to_local(iso_to_epoch(ts))
 
 
 def local_to_epoch(ts: str, hp: bool = False) -> float:
@@ -99,8 +97,6 @@ def local_with_ms_to_epoch(ts: str, hp: bool = False) -> float:
         return epoch + (utc_offset_from_local_with_ms(epoch) * 3600)
 
 
-def local_to_iso(ts: str) -> str:
-    return epoch_to_iso(local_to_epoch(ts))
 
 
 def local_to_local_with_ms(ts: str) -> str:
@@ -126,11 +122,7 @@ def now_as_local(offset: float = 0.0) -> str:
     return epoch_to_local(now(offset))
 
 
-def now_as_db(offset: float = 0.0, date_format: str = DB_FMT) -> str:
-    return format_time(datetime.fromtimestamp(now(offset)), date_format)
 
-def now_as_utc_datetime(offset: float = 0.0) -> datetime:
-    return datetime.fromtimestamp(now(offset), tzutc());
 
 def utc_offset_from_local(cur_time: Optional[float] = None) -> float:
     if not cur_time:
@@ -146,7 +138,7 @@ def utc_offset_from_local_with_ms(cur_time: Optional[float] = None) -> float:
 
 def trunc_day(timeobj: datetime) -> datetime:
     """Truncate a datetime object to the nearest day."""
-    return timeobj.replace(hour=0, minute=0, second=0, microsecond=0)
+    pass
 
 
 def format_time(timeobj: datetime, date_format: Optional[str] = None) -> str:

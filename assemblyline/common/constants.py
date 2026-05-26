@@ -20,17 +20,17 @@ def service_queue_name(service: str) -> str:
 
 def make_watcher_list_name(sid: str) -> str:
     """Get the name of the list dispatcher will pull for sending out submission events."""
-    return 'dispatch-watcher-list-' + sid
+    pass
 
 
 def get_temporary_submission_data_name(sid: str, file_hash: str) -> str:
     """The HashMap used for tracking auxiliary processing data."""
-    return '/'.join((sid, file_hash, 'temp_data'))
+    pass
 
 
 def get_tag_set_name(sid: str, file_hash: str) -> str:
     """The HashSet used to track the tags for an in-process file."""
-    return '/'.join((sid, file_hash, 'tags'))
+    pass
 
 
 # A table storing information about the state of a service, expected type is ExpiringHash

@@ -28,9 +28,6 @@ class Cache(object):
             for queue in retry_call(self.c.keys, f"{self.prefix}*"):
                 retry_call(self.c.delete, queue)
 
-    def create_key(self, *args):
-        key_str = "-".join([str(x) for x in args])
-        return get_id_from_data(key_str)
 
     def get(self, key, ttl=None, reset=True):
         # Get the key name
@@ -47,22 +44,5 @@ class Cache(object):
 
         return json.loads(item)
 
-    def list(self):
-        for key in retry_call(self.c.keys, f"{self.prefix}*"):
-            yield json.loads(retry_call(self.c.get, key))
 
-    def ready(self):
-        try:
-            self.c.ping()
-        except ConnectionError:
-            return False
 
-        return True
-
-    def set(self, key, value, ttl=None):
-        # Get the key name
-        cache_name = self._get_key(key)
-
-        # Set the value and the expiry for the name
-        retry_call(self.c.set, cache_name, json.dumps(value))
-        retry_call(self.c.expire, cache_name, ttl or self.ttl)

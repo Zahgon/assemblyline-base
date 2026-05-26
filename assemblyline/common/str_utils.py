@@ -33,14 +33,6 @@ for c in DirectionalFormattingCharacter:
                DirectionalFormattingCharacter.FSI]:
         I_CONTROL_CHARS.append(c.value)
 
-def remove_bidir_unicode_controls(in_str: str):
-    # noinspection PyBroadException
-    try:
-        no_controls_str = ''.join(c for c in in_str if c not in CONTROL_CHARS)
-    except Exception:
-        no_controls_str = in_str
-
-    return no_controls_str
 
 
 def wrap_bidir_unicode_string(uni_str: Union[str, bytes]) -> Union[str, bytes]:
@@ -49,44 +41,7 @@ def wrap_bidir_unicode_string(uni_str: Union[str, bytes]) -> Union[str, bytes]:
     Guarantees that str can be concatenated to other strings without
     affecting their left-to-right direction
     """
-
-    if not uni_str or isinstance(uni_str, bytes):  # Not str, return it unchanged
-        return uni_str
-
-    re_obj = re.search(rf"[{''.join(CONTROL_CHARS)}]", uni_str)
-    if re_obj is None or len(re_obj.group()) == 0:  # No unicode bidir controls found, return string unchanged
-        return uni_str
-
-    # Parse str for unclosed bidir blocks
-    idf_count = 0   # Isolate Directional Formatting Count
-    eodf_count = 0  # Embedding and Override Directional Formatting Count
-
-    for letter in uni_str:
-        # Look for block open with embedded or override characters
-        if letter in EO_CONTROL_CHARS:
-            eodf_count += 1
-        # Look for block close with embedded or override characters
-        elif letter == DirectionalFormattingCharacter.PDF.value:
-            if eodf_count > 0:
-                eodf_count -= 1
-        # Look for block open with isolate characters
-        elif letter in I_CONTROL_CHARS:
-            idf_count += 1
-        # Look for block close with isolate characters
-        elif letter == DirectionalFormattingCharacter.PDI.value:
-            if idf_count > 0:
-                idf_count -= 1
-
-    # close all bidir blocks
-    if eodf_count > 0:
-        uni_str += (DirectionalFormattingCharacter.PDF.value * eodf_count)
-    if idf_count > 0:
-        uni_str += (DirectionalFormattingCharacter.PDI.value * idf_count)
-
-    # Final wrapper (LTR block) to neutralize any Marks (u+200E, u+200F and u+061C)
-    uni_str = DirectionalFormattingCharacter.LRE.value + uni_str + DirectionalFormattingCharacter.PDF.value
-
-    return uni_str
+    pass
 
 
 # According to wikipedia, RFC 3629 restricted UTF-8 to end at U+10FFFF.
@@ -157,8 +112,6 @@ def safe_str(s, force_str=False):
     return escape_str(s, reversible=False, force_str=force_str)
 
 
-def is_safe_str(s) -> bool:
-    return escape_str(copy(s), reversible=False) == s
 
 
 # noinspection PyBroadException
@@ -190,8 +143,6 @@ def translate_str(s: Union[str, bytes], min_confidence=0.7) -> dict:
 
 
 # This method not really necessary. More to stop people from rolling their own.
-def unescape_str(s):
-    return s.decode('string_escape')
 
 
 def truncate(data: Union[bytes, str], length: int = 100) -> str:
@@ -220,11 +171,7 @@ class NamedConstants(object):
         for s, v in self._value_map.items():
             setattr(self, s, v)
 
-    def name_for_value(self, v):
-        return self._reverse_map[v]
 
-    def contains_value(self, v):
-        return v in self._reverse_map
 
     def __getitem__(self, s):
         return self._value_map[s]
@@ -246,14 +193,8 @@ class StringTable(object):
         for s in self._value_map:
             setattr(self, s, s)
 
-    def name_for_value(self, v):
-        return self._reverse_map[v]
 
-    def contains_string(self, s):
-        return s in self._reverse_map
 
-    def contains_value(self, v):
-        return v in self._value_map
 
     def __getitem__(self, s):
         if s in self._value_map:

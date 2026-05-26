@@ -82,8 +82,7 @@ class SubmissionParams(odm.Model):
 
     def get_hashing_keys(self):
         """Get the sections of the submission parameters that should be used in result hashes."""
-        data = self.as_primitives()
-        return {k: v for k, v in data.items() if k in _KEY_HASHED_FIELDS}
+        pass
 
     def create_filescore_key(self, sha256, services: dict = None):
         """This is the key used to store the final score of a submission for fast lookup.
@@ -91,22 +90,7 @@ class SubmissionParams(odm.Model):
         This lookup is one of the methods used to check for duplication in ingestion process,
         so this key is fairly sensitive.
         """
-        # TODO do we need this version thing still be here?
-        # One up this if the cache is ever messed up and we
-        # need to quickly invalidate all old cache entries.
-        version = 0
-
-        if services is None:
-            services = self.services.as_primitives()
-
-        data = self.get_hashing_keys()
-        data['service_spec'] = sorted((key, sorted(values.items())) for key, values in self.service_spec.items())
-        data['sha256'] = sha256
-        data['services'] = sorted((key, sorted(values)) for key, values in services.items())
-
-        s = ', '.join([f"{k}: {data[k]}" for k in sorted(data.keys())])
-
-        return 'v'.join([str(hashlib.md5(s.encode()).hexdigest()), str(version)])
+        pass
 
 
 @odm.model(index=True, store=True, description="Submission-Relevant Times.")
@@ -160,11 +144,5 @@ class Submission(odm.Model):
     # shared by submissions that may be processed as duplicates.
     scan_key = odm.Optional(odm.Keyword(store=False, index=False, ai=False))
 
-    def is_submit(self):
-        return self.state == 'submitted'
 
-    def is_complete(self):
-        return self.state == 'completed'
 
-    def is_initial(self):
-        return self.is_submit() and not self.params.psid

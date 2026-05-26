@@ -23,13 +23,7 @@ class ServiceChange:
     operation: Operation
     reason: Optional[str] = None
 
-    @staticmethod
-    def serialize(obj: ServiceChange) -> str:
-        return json.dumps(asdict(obj))
 
-    @staticmethod
-    def deserialize(data: str) -> ServiceChange:
-        return ServiceChange(**json.loads(data))
 
 
 @dataclass
@@ -39,10 +33,4 @@ class SignatureChange:
     source: str
     operation: Operation
 
-    @staticmethod
-    def serialize(obj: SignatureChange) -> str:
-        return json.dumps(asdict(obj))
 
-    @staticmethod
-    def deserialize(data: str) -> SignatureChange:
-        return SignatureChange(**json.loads(data))

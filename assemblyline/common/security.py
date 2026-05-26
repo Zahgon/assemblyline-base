@@ -60,53 +60,8 @@ def verify_password(password, pw_hash):
         return False
 
 
-def get_password_requirement_message(lower: bool = True, upper: bool = True, number: bool = False,
-                                     special: bool = False, min_length: int = 12) -> str:
-    msg = f"Password needs to be at least {min_length} characters"
-
-    if lower or upper or number or special:
-        msg += " with the following characteristics: "
-        specs = []
-        if lower:
-            specs.append("lowercase letters")
-        if upper:
-            specs.append("uppercase letters")
-        if number:
-            specs.append("numbers")
-        if special:
-            specs.append("special characters")
-
-        msg += ", ".join(specs)
-
-    return msg
 
 
-def check_password_requirements(password: str, lower: bool = True, upper: bool = True, number: bool = False,
-                                special: bool = False, min_length: int = 12) -> bool:
-    check_upper = re.compile(UPPERCASE)
-    check_lower = re.compile(LOWERCASE)
-    check_number = re.compile(NUMBER)
-    check_special = re.compile(SPECIAL)
-
-    if get_password_hash(password) is None:
-        return True
-
-    if len(password) < min_length:
-        return False
-
-    if upper and len(check_upper.findall(password)) == 0:
-        return False
-
-    if lower and len(check_lower.findall(password)) == 0:
-        return False
-
-    if number and len(check_number.findall(password)) == 0:
-        return False
-
-    if special and len(check_special.findall(password)) == 0:
-        return False
-
-    return True
 
 
 def get_random_password(alphabet: Optional[List] = None, length: int = 24) -> str:

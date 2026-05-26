@@ -88,12 +88,6 @@ def _strip_lists(model, data):
     return out
 
 
-def sort_str(sort_dicts):
-    if sort_dicts is None:
-        return sort_dicts
-
-    sort_list = [f"{key}:{val}" for d in sort_dicts for key, val in d.items()]
-    return ",".join(sort_list)
 
 
 def parse_sort(sort, ret_list=True):
@@ -343,10 +337,6 @@ class ESCollection(Generic[ModelType]):
         data_output.pop('id', None)
         return data_output
 
-    def _get_current_alias(self, index: str) -> typing.Optional[str]:
-        if self.with_retries(self.datastore.client.indices.exists_alias, name=index):
-            return next(iter(self.with_retries(self.datastore.client.indices.get_alias, index=index)), None)
-        return None
 
     def _wait_for_status(self, index, min_status='yellow'):
         status_ok = False
@@ -375,33 +365,7 @@ class ESCollection(Generic[ModelType]):
 
         self._wait_for_status(target, min_status=min_status)
 
-    def _delete_async(self, index, query, max_docs=None, sort=None):
-        deleted = 0
-        while True:
-            task = self.with_retries(self.datastore.client.delete_by_query, index=index,
-                                     query=query, wait_for_completion=False, conflicts='proceed',
-                                     sort=sort, max_docs=max_docs)
-            res = self.datastore._get_task_results(task, retry_function=self.with_retries)
 
-            if res['version_conflicts'] == 0:
-                res['deleted'] += deleted
-                return res
-            else:
-                deleted += res['deleted']
-
-    def _update_async(self, index, script, query, max_docs=None):
-        updated = 0
-        while True:
-            task = self.with_retries(
-                self.datastore.client.update_by_query, index=index, script=script, query=query,
-                wait_for_completion=False, conflicts='proceed', max_docs=max_docs)
-            res = self.datastore._get_task_results(task, retry_function=self.with_retries)
-
-            if res['version_conflicts'] == 0:
-                res['updated'] += updated
-                return res
-            else:
-                updated += res['updated']
 
     def restore_old_archive(self, delete_after=False):
         """
@@ -410,51 +374,7 @@ class ESCollection(Generic[ModelType]):
         :param delete_after: Delete everything related to the old archive when the data move is complete
         :return: Number documents restaured
         """
-        source = {
-            "index": f"{self.name}-0*",
-            "query": {
-                "bool": {
-                    "must": {
-                        "query_string": {
-                            "query": "id:*"
-                        }
-                    }
-                }
-            },
-        }
-
-        dest = {
-            "index": f"{self.name}"
-        }
-
-        r_task = self.with_retries(self.datastore.client.reindex, source=source, dest=dest, wait_for_completion=False)
-        res = self.datastore._get_task_results(r_task, retry_function=self.with_retries)
-        total_restaured = res['updated'] + res['created']
-
-        if delete_after:
-            # Remove ILM Policy
-            ilm_name = f"{self.name}_policy"
-            try:
-                res = self.with_retries(self.datastore.client.ilm.get_lifecycle, name=ilm_name)
-                for index in res.get(ilm_name, {}).get('in_use_by', {}).get('indices', []):
-                    self.with_retries(self.datastore.client.ilm.remove_policy, index=index)
-                self.with_retries(self.datastore.client.ilm.delete_lifecycle, name=ilm_name)
-            except elasticsearch.NotFoundError:
-                pass
-
-            # Delete index templates for old archive
-            if self.with_retries(self.datastore.client.indices.exists_template, name=self.name):
-                self.with_retries(self.datastore.client.indices.delete_template, name=self.name)
-
-            # Delete old archive alias
-            alias = f"{self.name}-archive"
-            if self.with_retries(self.datastore.client.indices.exists_alias, name=alias):
-                self.with_retries(self.datastore.client.indices.delete_alias, index=source['index'], name=alias)
-
-            # Delete old archive indices
-            self.with_retries(self.datastore.client.indices.delete, index=source['index'], allow_no_indices=True)
-
-        return total_restaured
+        pass
 
     def archive(self, key, delete_after=False, allow_missing=False, use_alternate_dtl=False):
         """
@@ -464,67 +384,7 @@ class ESCollection(Generic[ModelType]):
         :param allow_missing: If True, does not crash if the document you are trying to archive is missing
         :param delete_after: Delete the document from hot storage after archive
         """
-        if not self.archive_name:
-            raise ArchiveDisabled("This datastore object does not have archive access.")
-
-        # Compute new expiry
-        if use_alternate_dtl and self.archive_alernate_dtl != 0:
-            new_expiry = now_as_iso(self.archive_alernate_dtl * 24 * 60 * 60)
-        else:
-            new_expiry = None
-
-        while True:
-            try:
-                doc, version = self.get_if_exists(key, index_type=Index.ARCHIVE, version=True)
-                # Check if already in archive
-                if not doc:
-                    # File is not in archive
-                    # Get the document from hot index
-                    doc = self.get_if_exists(key, index_type=Index.HOT)
-                    if doc:
-                        # Set the time at which the file was archived
-                        try:
-                            doc.archive_ts = now_as_iso()
-                        except (AttributeError, KeyError, ValueError):
-                            pass
-
-                        # Set new document expiry determined earlier
-                        try:
-                            doc.expiry_ts = new_expiry
-                        except (AttributeError, KeyError, ValueError):
-                            pass
-
-                    elif not allow_missing:
-                        raise DataStoreException(
-                            f"{key} does not exists in {self.name} hot index therefor cannot be archived.")
-                else:
-                    # Set the time at which the file was archived if it was not set already
-                    try:
-                        if doc.archive_ts is None:
-                            doc.archive_ts = now_as_iso()
-                    except (AttributeError, KeyError, ValueError):
-                        pass
-
-                    # Set new document expiry if the document already has one
-                    #   ** This will either prolong the expiry time as its a fix values based of now
-                    #      or it will reset it to null
-                    try:
-                        if doc.expiry_ts is not None:
-                            doc.expiry_ts = new_expiry
-                    except (AttributeError, KeyError, ValueError):
-                        pass
-
-                # Save the document to the archive
-                self.save(key, doc, index_type=Index.ARCHIVE, version=version)
-                break
-            except VersionConflictException:
-                # Retry due to version conflict
-                pass
-
-        if delete_after:
-            self.delete(key, index_type=Index.HOT)
-
-        return True
+        pass
 
     def bulk(self, operations):
         """
@@ -532,11 +392,7 @@ class ESCollection(Generic[ModelType]):
 
         :return: Results of the bulk operation
         """
-
-        if not isinstance(operations, ElasticBulkPlan):
-            return TypeError("Operations must be of type ElasticBulkPlan")
-
-        return self.with_retries(self.datastore.client.bulk, operations=operations.get_plan_data())
+        pass
 
     def get_bulk_plan(self, index_type=None):
         """
@@ -545,7 +401,7 @@ class ESCollection(Generic[ModelType]):
         :param index_type: Type of indices to target
         :return: The BulkPlan object
         """
-        return ElasticBulkPlan(self.get_index_list(index_type), model=self.model_class)
+        pass
 
     def commit(self, index_type=None):
         """
@@ -568,13 +424,7 @@ class ESCollection(Generic[ModelType]):
         :param index_type: Type of indices to target
         :return: Should return True of the fix was successful on all hosts
         """
-        results = []
-        for index in self.get_index_list(index_type):
-            replicas = self._get_index_settings(archive=self.is_archive_index(index))['index']['number_of_replicas']
-            settings = {"number_of_replicas": replicas}
-            results.append(self.with_retries(
-                self.datastore.client.indices.put_settings, index=index, settings=settings)['acknowledged'])
-        return all(results)
+        pass
 
     def fix_shards(self, logger=None, index_type=None):
         """
@@ -584,179 +434,15 @@ class ESCollection(Generic[ModelType]):
         :param index_type: Type of indices to target
         :return: Should return True of the fix was successful on all hosts
         """
-        if logger is None:
-            logger = log
-
-        for name in self.get_index_list(index_type):
-            index = f"{name}_hot"
-            logger.info(f'Processing index: {index.upper()}')
-            settings = self._get_index_settings(archive=self.is_archive_index(name))
-            index_copy_settings = {"index.number_of_replicas": 0}
-            clone_finish_settings = None
-            clone_setup_settings = None
-            method = None
-            target_node = ""
-            temp_name = f'{name}__fix_shards'
-
-            indexes_settings = self.with_retries(self.datastore.client.indices.get_settings, index=name)
-            current_settings = indexes_settings.get(self._get_current_alias(name), None)
-            if not current_settings:
-                raise DataStoreException(
-                    'Could not get current index settings. Something is wrong and requires manual intervention...')
-
-            cur_replicas = int(current_settings['settings']['index']['number_of_replicas'])
-            cur_shards = int(current_settings['settings']['index']['number_of_shards'])
-            target_shards = int(settings['index']['number_of_shards'])
-            clone_finish_settings = {"index.number_of_replicas": cur_replicas,
-                                     "index.routing.allocation.require._name": None}
-
-            if cur_shards > target_shards:
-                logger.info(f"Current shards ({cur_shards}) is bigger then target shards ({target_shards}), "
-                            "we will be shrinking the index.")
-                if cur_shards % target_shards != 0:
-                    logger.info("The target shards is not a factor of the current shards, aborting...")
-                    return
-                else:
-                    target_node = self.with_retries(self.datastore.client.cat.nodes, format='json')[0]['name']
-                    clone_setup_settings = {"index.number_of_replicas": 0,
-                                            "index.routing.allocation.require._name": target_node}
-                    method = self.datastore.client.indices.shrink
-            elif cur_shards < target_shards:
-                logger.info(f"Current shards ({cur_shards}) is smaller then target shards ({target_shards}), "
-                            "we will be splitting the index.")
-                if target_shards % cur_shards != 0:
-                    logger.info("The current shards is not a factor of the target shards, aborting...")
-                    return
-                else:
-                    method = self.datastore.client.indices.split
-            else:
-                logger.info(f"Current shards ({cur_shards}) is equal to the target shards ({target_shards}), "
-                            "only house keeping operations will be performed.")
-
-            if method:
-                # Before we do anything, we should make sure the source index is in a good state
-                logger.info(f"Waiting for {name.upper()} status to be GREEN.")
-                self._wait_for_status(name, min_status='green')
-
-                # Block all indexes to be written to
-                logger.info("Set a datastore wide write block on Elastic.")
-                self.with_retries(self.datastore.client.indices.put_settings, index=name, settings=write_block_settings)
-
-                # Clone it onto a temporary index
-                if not self.with_retries(self.datastore.client.indices.exists, index=temp_name):
-                    # if there are specific settings to be applied to the index, apply them
-                    if clone_setup_settings:
-                        logger.info(f"Rellocating index to node {target_node.upper()}.")
-                        self.with_retries(self.datastore.client.indices.put_settings,
-                                          index=index, settings=clone_setup_settings)
-
-                        # Make sure no shard are relocating
-                        while self.datastore.client.cluster.health(index=index)['relocating_shards'] != 0:
-                            time.sleep(1)
-
-                    # Make a clone of the current index
-                    logger.info(f"Cloning {index.upper()} into {temp_name.upper()}.")
-                    self._safe_index_copy(self.datastore.client.indices.clone,
-                                          index, temp_name, settings=index_copy_settings, min_status='green')
-
-                # Make 100% sure temporary index is ready
-                logger.info(f"Waiting for {temp_name.upper()} status to be GREEN.")
-                self._wait_for_status(temp_name, 'green')
-
-                # Make sure temporary index is the alias if not already
-                if self._get_current_alias(name) != temp_name:
-                    logger.info(f"Make {temp_name.upper()} the current alias for {name.upper()} "
-                                f"and delete {index.upper()}.")
-                    # Make the hot index the temporary index while deleting the original index
-                    actions = [{"add":  {"index": temp_name, "alias": name}}, {
-                        "remove_index": {"index": index}}]
-                    self.with_retries(self.datastore.client.indices.update_aliases, actions=actions)
-
-                # Make sure the original index is deleted
-                if self.with_retries(self.datastore.client.indices.exists, index=index):
-                    logger.info(f"Delete extra {index.upper()} index.")
-                    self.with_retries(self.datastore.client.indices.delete, index=index)
-
-                # Shrink/split the temporary index into the original index
-                logger.info(f"Perform shard fix operation from {temp_name.upper()} to {index.upper()}.")
-                self._safe_index_copy(method, temp_name, index, settings=settings)
-
-                # Make the original index the new alias
-                logger.info(f"Make {index.upper()} the current alias for {name.upper()} "
-                            f"but {temp_name.upper()} is not part of the alias anymore.")
-                actions = [
-                    {"add":  {"index": index, "alias": name, "is_write_index": True}},
-                    {"remove":  {"index": temp_name, "alias": name}}
-                ]
-                self.with_retries(self.datastore.client.indices.update_aliases, actions=actions)
-
-            # Restore writes
-            logger.info("Restore datastore wide write operation on Elastic.")
-            self.with_retries(self.datastore.client.indices.put_settings, index=name, settings=write_unblock_settings)
-
-            # Restore normal routing and replicas
-            logger.info(f"Restore original routing table for {name.upper()}.")
-            self.with_retries(self.datastore.client.indices.put_settings, index=name,
-                              settings=clone_finish_settings)
-
-            # Make 100% sure new fixed index is ready
-            logger.info(f"Waiting for {index.upper()} status to be GREEN.")
-            self._wait_for_status(index, 'green')
-
-            # Make sure the temporary index is deleted
-            if self.with_retries(self.datastore.client.indices.exists, index=temp_name):
-                logger.info(f"Delete extra {temp_name.upper()} index.")
-                self.with_retries(self.datastore.client.indices.delete, index=temp_name)
+        pass
 
     def clone_index_to(self, destination_name: str, index_type: Optional[Index] = None):
         """Copy the data from the current index into a backup that does not exist."""
-        for name in self.get_index_list(index_type):
-            index = f"{name}_hot"
-            archive = self.is_archive_index(index)
-            new_index = f'{destination_name}_hot'
-
-            if self.with_retries(self.datastore.client.indices.exists, index=index) and \
-                    not self.with_retries(self.datastore.client.indices.exists, index=new_index):
-
-                # Block write to the index
-                self.with_retries(self.datastore.client.indices.put_settings, index=index,
-                                  settings=write_block_settings)
-
-                # Copy the index to the new location
-                try:
-                    self._safe_index_copy(self.datastore.client.indices.clone, index, new_index,
-                                          settings=self._get_index_settings(archive=archive))
-
-                finally:
-                    # Unblock write to the index
-                    self.with_retries(self.datastore.client.indices.put_settings,
-                                      index=index, settings=write_unblock_settings)
+        pass
 
     def clone_index_from(self, backup_name: str, index_type: Optional[Index] = None):
         """Overwrite this index from a backup."""
-        for name in self.get_index_list(index_type):
-            index = f"{name}_hot"
-            archive = self.is_archive_index(index)
-            backup_index = f'{backup_name}_hot'
-
-            target_exists = self.with_retries(self.datastore.client.indices.exists, index=index)
-
-            if target_exists and self.with_retries(self.datastore.client.indices.exists, index=backup_index):
-                try:
-                    # Block write to the index
-                    self.with_retries(self.datastore.client.indices.put_settings, index=backup_index,
-                                      settings=write_block_settings)
-
-                    # Delete the target
-                    self.with_retries(self.datastore.client.indices.delete, index=index)
-
-                    # copy backup to replace deleted index
-                    self._safe_index_copy(self.datastore.client.indices.clone, backup_index, index,
-                                          settings=self._get_index_settings(archive=archive))
-                finally:
-                    # Unblock write to the index
-                    self.with_retries(self.datastore.client.indices.put_settings,
-                                      index=backup_index, settings=write_unblock_settings)
+        pass
 
     def reindex(self, index_type=None):
         """
@@ -767,59 +453,7 @@ class ESCollection(Generic[ModelType]):
         :param index_type: Type of indices to target
         :return: Returns a list of the index process results from elasticsearch
         """
-        results = []
-
-        for name in self.get_index_list(index_type):
-            index = f"{name}_hot"
-            archive = self.is_archive_index(index)
-            new_name = f'{index}__reindex'
-            if self.with_retries(self.datastore.client.indices.exists, index=index) and \
-                    not self.with_retries(self.datastore.client.indices.exists, index=new_name):
-
-                # Create reindex target
-                self.with_retries(self.datastore.client.indices.create, index=new_name,
-                                  mappings=self._get_index_mappings(),
-                                  settings=self._get_index_settings(archive=archive))
-
-                # Swap indices
-                actions = [{"add": {"index": new_name, "alias": name}},
-                           {"remove": {"index": index, "alias": name}}, ]
-                self.with_retries(self.datastore.client.indices.update_aliases, actions=actions)
-
-                # Reindex data into target
-                r_task = self.with_retries(self.datastore.client.reindex, source={"index": index},
-                                           dest={"index": new_name}, wait_for_completion=False)
-                results.append(self.datastore._get_task_results(r_task, retry_function=self.with_retries))
-
-                # Commit reindexed data
-                self.with_retries(self.datastore.client.indices.refresh, index=new_name)
-                self.with_retries(self.datastore.client.indices.clear_cache, index=new_name)
-
-                # Delete old index
-                self.with_retries(self.datastore.client.indices.delete, index=index)
-
-                # Block write to the index
-                self.with_retries(self.datastore.client.indices.put_settings, index=name, settings=write_block_settings)
-
-                # Rename reindexed index
-                try:
-                    self._safe_index_copy(self.datastore.client.indices.clone, new_name, index,
-                                          settings=self._get_index_settings(archive=archive))
-
-                    # Restore original aliases for the index
-                    actions = [{"add": {"index": index, "alias": name}},
-                               {"remove": {"index": new_name, "alias": name}}, ]
-                    self.with_retries(self.datastore.client.indices.update_aliases, actions=actions)
-
-                    # Delete the reindex target if it still exists
-                    if self.with_retries(self.datastore.client.indices.exists, index=new_name):
-                        self.with_retries(self.datastore.client.indices.delete, index=new_name)
-                finally:
-                    # Unblock write to the index
-                    self.with_retries(self.datastore.client.indices.put_settings,
-                                      index=name, settings=write_unblock_settings)
-
-        return results
+        pass
 
     def multiexists(self, key_list, index_type=None):
         """
@@ -829,19 +463,7 @@ class ESCollection(Generic[ModelType]):
         :param key_list: list of keys to check if exists
         :return: dictionary with the exists result of all original keys
         """
-        out = {k: False for k in key_list}
-
-        if key_list:
-            result = self.with_retries(
-                self.datastore.client.search, index=self.get_joined_index(index_type),
-                query={"ids": {"values": key_list}},
-                source=['id'],
-                size=len(key_list),
-                collapse={'field': "id"})
-            for row in result['hits']['hits']:
-                out[row['_id']] = True
-
-        return out
+        pass
 
     def multiget(self, key_list, as_dictionary=True, as_obj=True, error_on_missing=True, index_type=None):
         """
@@ -1051,11 +673,7 @@ class ESCollection(Generic[ModelType]):
         :param version: should the version number be returned by the call
         :return: an instance of the model class loaded with the document data
         """
-        data = self._get(key, self.RETRY_INFINITY, index_type=index_type, version=version)
-        if version:
-            data, version = data
-            return self.normalize(data, as_obj=as_obj), version
-        return self.normalize(data, as_obj=as_obj)
+        pass
 
     def save(self, key, data, version=None, index_type=Index.HOT, refresh=None):
         """
@@ -1140,10 +758,7 @@ class ESCollection(Generic[ModelType]):
         :param query: Query of the documents to download
         :return: True is delete successful
         """
-        index = self.get_joined_index(index_type)
-        info = self._delete_async(index, query={"bool": {"must": {"query_string": {"query": query}}}},
-                                  sort=sort_str(parse_sort(sort)), max_docs=max_docs)
-        return info.get('deleted', 0)
+        pass
 
     def _create_scripts_from_operations(self, operations):
         op_sources = []
@@ -1337,34 +952,7 @@ class ESCollection(Generic[ModelType]):
         :param operations: List of tuple of operations e.q. [(SET, document_key, operation_value), ...]
         :return: True is update successful
         """
-        operations = self._validate_operations(operations)
-        if filters is None:
-            filters = []
-
-        if access_control:
-            filters.append(access_control)
-
-        script = self._create_scripts_from_operations(operations)
-
-        query_body = {
-            "bool": {
-                "must": {
-                    "query_string": {
-                        "query": query
-                    }
-                },
-                'filter': [{'query_string': {'query': ff}} for ff in filters]
-            }
-        }
-
-        try:
-            res = self._update_async(
-                self.get_joined_index(index_type),
-                script=script, query=query_body, max_docs=max_docs)
-        except Exception:
-            return False
-
-        return res['updated']
+        pass
 
     def _format_output(self, result, fields=None, as_obj=True):
         # Getting search document data
@@ -1414,194 +1002,6 @@ class ESCollection(Generic[ModelType]):
 
         return {key: val for key, val in source_data.items() if key in fields}
 
-    def _search(self, args=None, deep_paging_id=None, track_total_hits=None, index_type=Index.HOT, key_space=None):
-        index = self.get_joined_index(index_type)
-
-        if args is None:
-            args = []
-
-        # Initialize values
-        pit = None
-        search_after = None
-
-        # If there is deep_paging
-        if deep_paging_id is not None:
-            # If we have a properly formatted deep paging ID
-            if "," in deep_paging_id:
-                # Parse deep paging ID for pit_id and search_after
-                pit_id, search_after_b64 = deep_paging_id.split(',')
-                pit = {'id': pit_id, 'keep_alive': self.KEEP_ALIVE}
-                search_after = json.loads(base64.b64decode(search_after_b64))
-
-            else:
-                # Create a new deep paging ID
-                pit = {'id': self.with_retries(self.datastore.client.open_point_in_time,
-                                               index=index, keep_alive=self.KEEP_ALIVE)['id'],
-                       'keep_alive': self.KEEP_ALIVE}
-
-            # Completely disable hit tracking to speed things up
-            track_total_hits = False
-
-        parsed_values = deepcopy(self.DEFAULT_SEARCH_VALUES)
-
-        # TODO: we should validate values for max rows, group length, history length...
-        for key, value in args:
-            if key not in parsed_values:
-                all_args = '; '.join('%s=%s' % (field_name, field_value) for field_name, field_value in args)
-                raise ValueError("Unknown query argument: %s %s of [%s]" % (key, value, all_args))
-
-            parsed_values[key] = value
-
-        field_list = parsed_values['field_list'] or list(self.stored_fields.keys())
-
-        filter_queries = [{'query_string': {'query': ff}} for ff in parsed_values['filters']]
-
-        if key_space is not None:
-            filter_queries.append({'ids': {'values': key_space}})
-
-        # This is our minimal query, the following sections will fill it out
-        # with whatever extra options the search has been given.
-        query_body = {
-            "query": {
-                "bool": {
-                    "must": {
-                        "query_string": {
-                            "query": parsed_values['query']
-                        }
-                    },
-                    'filter': filter_queries
-                }
-            },
-            'from_': parsed_values['start'],
-            'size': parsed_values['rows'],
-            'sort': parse_sort(parsed_values['sort']),
-            "_source": field_list
-        }
-
-        if "_seq_no" in field_list or "_primary_term" in field_list:
-            query_body["seq_no_primary_term"] = True
-
-        if parsed_values['script_fields']:
-            fields = {}
-            for (f_name, f_script) in parsed_values['script_fields']:
-                fields[f_name] = {
-                    "script": {
-                        "lang": "painless",
-                        "source": f_script
-                    }
-                }
-            query_body["script_fields"] = fields
-
-        if parsed_values['df']:
-            query_body["query"]["bool"]["must"]["query_string"]["default_field"] = parsed_values['df']
-
-        # Time limit for the query
-        if parsed_values['timeout']:
-            query_body['timeout'] = parsed_values['timeout']
-
-        # Add an histogram aggregation
-        if parsed_values['histogram_active']:
-            query_body.setdefault("aggregations", {})
-            if parsed_values['histogram_type'] == "date_histogram":
-                interval_type = "fixed_interval"
-            else:
-                interval_type = "interval"
-            query_body["aggregations"]["histogram"] = {
-                parsed_values['histogram_type']: {
-                    "field": parsed_values['histogram_field'],
-                    interval_type: parsed_values['histogram_gap'],
-                    "min_doc_count": parsed_values['histogram_mincount'],
-                    "extended_bounds": {
-                        "min": parsed_values['histogram_start'],
-                        "max": parsed_values['histogram_end']
-                    }
-                }
-            }
-
-        # Add a facet aggregation
-        if parsed_values['facet_active']:
-            query_body.setdefault("aggregations", {})
-            for field in parsed_values['facet_fields']:
-                field_script = parsed_values['field_script']
-                if field_script:
-                    facet_body = {
-                        "script": {
-                            "source": field_script
-                        },
-                        "size": parsed_values['facet_size'],
-                        "min_doc_count": parsed_values['facet_mincount']
-                    }
-                    if parsed_values['facet_include']:
-                        facet_body.update({"include": parsed_values['facet_include']})
-                else:
-                    facet_body = {
-                        "field": field,
-                        "size": parsed_values['facet_size'],
-                        "min_doc_count": parsed_values['facet_mincount']
-                    }
-                    if parsed_values['facet_include']:
-                        facet_body.update({"include": parsed_values['facet_include']})
-                query_body["aggregations"][field] = {
-                    "terms": facet_body
-                }
-
-        # Add a stats aggregation
-        if parsed_values['stats_active']:
-            query_body.setdefault("aggregations", {})
-            for field in parsed_values['stats_fields']:
-                field_script = parsed_values['field_script']
-                if field_script:
-                    stats_body = {
-                        "script": {
-                            "source": field_script
-                        }
-                    }
-                else:
-                    stats_body = {
-                        "field": field
-                    }
-
-                query_body["aggregations"][f"{field}_stats"] = {
-                    "stats": stats_body
-                }
-
-        # Add a group aggregation
-        if parsed_values['group_active']:
-            query_body["collapse"] = {
-                "field": parsed_values['group_field'],
-                "inner_hits": {
-                    "name": "group",
-                    "_source": parsed_values['field_list'] or list(self.stored_fields.keys()),
-                    "size": parsed_values['group_limit'],
-                    "sort": parse_sort(parsed_values['group_sort']) or [{parsed_values['group_field']: 'asc'}]
-                }
-            }
-
-        try:
-            # If we are using a Point in Time
-            if pit:
-                # Add a tie breaker sort field
-                query_body['sort'].append({"_shard_doc": "desc"})
-                # Get the next result page for PIT + Search After
-                result = self.with_retries(self.datastore.client.search, pit=pit,
-                                           search_after=search_after, track_total_hits=track_total_hits, **query_body)
-            else:
-                # Run the query
-                result = self.with_retries(self.datastore.client.search, index=index,
-                                           track_total_hits=track_total_hits, **query_body)
-
-            return result
-
-        except (elasticsearch.TransportError, elasticsearch.RequestError) as e:
-            try:
-                err_msg = e.info['error']['root_cause'][0]['reason']
-            except (ValueError, KeyError, IndexError):
-                err_msg = str(e)
-            raise SearchException(err_msg)
-
-        except Exception as error:
-            raise SearchException("collection: %s, query: %s, error: %s" % (
-                self.name, query_body, str(error))).with_traceback(error.__traceback__)
 
     def search(self, query, offset=0, rows=None, sort=None, fl=None, timeout=None, filters=None, access_control=None,
                deep_paging_id=None, as_obj=True, index_type=Index.HOT, track_total_hits=None, key_space=None,
@@ -1638,76 +1038,7 @@ class ESCollection(Generic[ModelType]):
         :param access_control: access control parameters to limit the scope of the query
         :return: a search result object
         """
-
-        if rows is None:
-            rows = self.DEFAULT_ROW_SIZE
-
-        if sort is None:
-            sort = self.DEFAULT_SORT
-
-        if filters is None:
-            filters = []
-        elif isinstance(filters, str):
-            filters = [filters]
-
-        if access_control:
-            filters.append(access_control)
-
-        args = [
-            ('query', query),
-            ('start', offset),
-            ('rows', rows),
-            ('sort', sort),
-            ('df', self.DEFAULT_SEARCH_FIELD)
-        ]
-
-        if fl:
-            field_list = fl.split(',')
-            args.append(('field_list', field_list))
-        else:
-            field_list = None
-
-        if timeout:
-            args.append(('timeout', "%sms" % timeout))
-
-        if filters:
-            args.append(('filters', filters))
-
-        if script_fields:
-            args.append(('script_fields', script_fields))
-
-        result = self._search(args, deep_paging_id=deep_paging_id, index_type=index_type,
-                              track_total_hits=track_total_hits, key_space=key_space)
-
-        ret_data = {
-            "offset": int(offset),
-            "rows": int(rows),
-            "total": result['hits'].get('total', {}).get('value', None),
-            "items": [self._format_output(doc, field_list, as_obj=as_obj) for doc in result['hits']['hits']]
-        }
-
-        # If we where tracking total, change it into an INT
-        if ret_data['total'] is not None:
-            ret_data['total'] = int(ret_data['total'])
-
-        # Get the currently used Point in Time if it exists
-        pit_id = result.get("pit_id", None)
-
-        # Check if deep paging is over
-        if pit_id is not None and len(ret_data["items"]) < ret_data["rows"]:
-            # Close the Point in Time
-            try:
-                self.with_retries(self.datastore.client.close_point_in_time, id=pit_id)
-            except elasticsearch.exceptions.NotFoundError:
-                pass
-
-        elif pit_id is not None and len(ret_data["items"]) > 0:
-            # We have a PIT ID and we don't seem to have finished looping throught the data
-            # create the next deep paging id for the user to use.
-            search_after = base64.b64encode(json.dumps(result['hits']['hits'][-1]['sort']).encode()).decode()
-            ret_data['next_deep_paging_id'] = f"{pit_id},{search_after}"
-
-        return ret_data
+        pass
 
     def stream_search(self, query, fl=None, filters=None, access_control=None,
                       item_buffer_size=200, as_obj=True, index_type=Index.HOT):
@@ -1786,220 +1117,10 @@ class ESCollection(Generic[ModelType]):
                 else:
                     yield value
 
-    def _validate_steps_count(self, start, end, gap) -> type:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
 
-            gaps_count = None
-            ret_type = None
 
-            try:
-                start = int(start)
-                end = int(end)
-                gap = int(gap)
 
-                gaps_count = int((end - start) / gap)
-                ret_type = int
-            except ValueError:
-                pass
 
-            if not gaps_count:
-                try:
-                    t_gap = gap.strip('+').strip('-')
-
-                    parsed_start = dm(self.datastore.to_pydatemath(start)).int_timestamp
-                    parsed_end = dm(self.datastore.to_pydatemath(end)).int_timestamp
-                    parsed_gap = dm(self.datastore.to_pydatemath(f"+{t_gap}")).int_timestamp - dm('now').int_timestamp
-
-                    gaps_count = int((parsed_end - parsed_start) / parsed_gap)
-                    ret_type = str
-                except (DateMathException, AttributeError):
-                    pass
-
-            if gaps_count is None:
-                raise SearchException(
-                    "Could not parse histogram ranges. Either you've mix integer and dates values or you "
-                    "have invalid date math values. (start='%s', end='%s', gap='%s')" % (start, end, gap))
-
-            if gaps_count > self.MAX_HISTOGRAM_STEPS:
-                raise SearchException(f'Histograms are limited to a maximum of {self.MAX_HISTOGRAM_STEPS} steps. '
-                                      f'Current settings would generate {gaps_count} steps')
-            return ret_type
-
-    def histogram(self, field, start, end, gap, query="id:*", mincount=1, filters=None, access_control=None,
-                  index_type=Index.HOT, key_space=None, timeout=None):
-        type_modifier = self._validate_steps_count(start, end, gap)
-        start = type_modifier(start)
-        end = type_modifier(end)
-        gap = type_modifier(gap)
-
-        if filters is None:
-            filters = []
-        elif isinstance(filters, str):
-            filters = [filters]
-        filters.append('{field}:[{min} TO {max}]'.format(field=field, min=start, max=end))
-
-        args = [
-            ('query', query),
-            ('histogram_active', True),
-            ('histogram_field', field),
-            ('histogram_type', "date_histogram" if isinstance(gap, str) else 'histogram'),
-            ('histogram_gap', gap.strip('+').strip('-') if isinstance(gap, str) else gap),
-            ('histogram_mincount', mincount),
-            ('histogram_start', start),
-            ('histogram_end', end),
-            ('df', self.DEFAULT_SEARCH_FIELD)
-        ]
-
-        if access_control:
-            filters.append(access_control)
-
-        if filters:
-            args.append(('filters', filters))
-
-        if timeout:
-            args.append(('timeout', "%sms" % timeout))
-
-        result = self._search(args, index_type=index_type, key_space=key_space)
-
-        # Convert the histogram into a dictionary
-        return {type_modifier(row.get('key_as_string', row['key'])): row['doc_count']
-                for row in result['aggregations']['histogram']['buckets']}
-
-    def facet(self, field, query="id:*", mincount=1, filters=None, access_control=None, index_type=Index.HOT,
-              field_script=None, key_space=None, size=10, include=None, timeout=None):
-        if filters is None:
-            filters = []
-        elif isinstance(filters, str):
-            filters = [filters]
-
-        if isinstance(field, str):
-            fields = [field]
-        else:
-            fields = field
-
-        args = [
-            ('query', query),
-            ('facet_active', True),
-            ('facet_fields', fields),
-            ('facet_mincount', mincount),
-            ('facet_size', min(size, self.MAX_FACET_SIZE)),
-            ('facet_include', include),
-            ('rows', 0),
-            ('df', self.DEFAULT_SEARCH_FIELD)
-        ]
-
-        if access_control:
-            filters.append(access_control)
-
-        if filters:
-            args.append(('filters', filters))
-
-        if timeout:
-            args.append(('timeout', "%sms" % timeout))
-
-        if field_script:
-            args.append(('field_script', field_script))
-
-        result = self._search(args, index_type=index_type, key_space=key_space)
-
-        # Convert the histogram into a dictionary
-        if isinstance(field, str):
-            return {row.get('key_as_string', row['key']): row['doc_count']
-                    for row in result['aggregations'][field]['buckets']}
-        else:
-            return {f: {row.get('key_as_string', row['key']): row['doc_count']
-                        for row in result['aggregations'][f]['buckets']} for f in field}
-
-    def stats(self, field, query="id:*", filters=None, access_control=None,
-              index_type=Index.HOT, field_script=None, timeout=None):
-        if filters is None:
-            filters = []
-        elif isinstance(filters, str):
-            filters = [filters]
-
-        args = [
-            ('query', query),
-            ('stats_active', True),
-            ('stats_fields', [field]),
-            ('rows', 0),
-            ('df', self.DEFAULT_SEARCH_FIELD)
-        ]
-
-        if access_control:
-            filters.append(access_control)
-
-        if filters:
-            args.append(('filters', filters))
-
-        if timeout:
-            args.append(('timeout', "%sms" % timeout))
-
-        if field_script:
-            args.append(('field_script', field_script))
-
-        result = self._search(args, index_type=index_type)
-        return result['aggregations'][f"{field}_stats"]
-
-    def grouped_search(self, group_field, query="id:*", offset=0, sort=None, group_sort=None, fl=None, limit=1,
-                       rows=None, filters=None, access_control=None, as_obj=True, index_type=Index.HOT,
-                       track_total_hits=None, timeout=None):
-        if rows is None:
-            rows = self.DEFAULT_ROW_SIZE
-
-        if sort is None:
-            sort = self.DEFAULT_SORT
-
-        if group_sort is None:
-            group_sort = self.DEFAULT_SORT
-
-        if filters is None:
-            filters = []
-        elif isinstance(filters, str):
-            filters = [filters]
-
-        args = [
-            ('query', query),
-            ('group_active', True),
-            ('group_field', group_field),
-            ('group_limit', limit),
-            ('group_sort', group_sort),
-            ('start', offset),
-            ('rows', rows),
-            ('sort', sort),
-            ('df', self.DEFAULT_SEARCH_FIELD)
-        ]
-
-        filters.append("%s:*" % group_field)
-
-        if fl:
-            field_list = fl.split(',')
-            args.append(('field_list', field_list))
-        else:
-            field_list = None
-
-        if access_control:
-            filters.append(access_control)
-
-        if filters:
-            args.append(('filters', filters))
-
-        if timeout:
-            args.append(('timeout', "%sms" % timeout))
-
-        result = self._search(args, index_type=index_type, track_total_hits=track_total_hits)
-
-        return {
-            'offset': offset,
-            'rows': rows,
-            'total': int(result['hits']['total']['value']),
-            'items': [{
-                'value': collapsed['fields'][group_field][0],
-                'total': int(collapsed['inner_hits']['group']['hits']['total']['value']),
-                'items': [self._format_output(row, field_list, as_obj=as_obj)
-                          for row in collapsed['inner_hits']['group']['hits']['hits']]
-            } for collapsed in result['hits']['hits']]
-        }
 
     @staticmethod
     def _get_odm_type(ds_type: str):

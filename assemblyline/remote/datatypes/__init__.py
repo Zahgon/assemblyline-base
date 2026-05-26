@@ -30,18 +30,6 @@ def now_as_iso():
     return ''.join((s, 'Z'))
 
 
-def reply_queue_name(prefix=None, suffix=None):
-    if prefix:
-        components = [prefix]
-    else:
-        components = []
-
-    components.append(get_random_id())
-
-    if suffix:
-        components.append(str(suffix))
-
-    return '-'.join(components)
 
 
 def retry_call(func, *args, **kw):

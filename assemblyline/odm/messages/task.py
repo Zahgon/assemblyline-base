@@ -70,12 +70,7 @@ class Task(odm.Model):
                                    description="Safelisting configuration (as defined in global configuration)",
                                    default={'enabled': False})
 
-    @staticmethod
-    def make_key(sid, service_name, sha):
-        return f"{sid}_{service_name}_{sha}"
 
-    def key(self):
-        return Task.make_key(self.sid, self.service_name, self.fileinfo.sha256)
 
 
 @odm.model(description="Model for Service Task Message")

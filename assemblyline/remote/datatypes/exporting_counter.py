@@ -109,39 +109,8 @@ class AutoExportingCounters(object):
         except Exception:
             log.exception("Exporting counters")
 
-    def set(self, name, value):
-        try:
-            if name not in self.counter_schema:
-                raise ValueError(f"{name} is not an accepted counter for this module: f{self.counter_schema}")
-            with self.lock:
-                self.values[name] = value
-                return value
-        except Exception:  # Don't let increment fail anything.
-            log.exception("Setting Metric")
-            return 0
 
-    def increment(self, name, increment_by=1):
-        try:
-            if name not in self.counter_schema:
-                raise ValueError(f"{name} is not an accepted counter for this module: f{self.counter_schema}")
-            with self.lock:
-                self.counts[name] += increment_by
-                return increment_by
-        except Exception:  # Don't let increment fail anything.
-            log.exception("Incrementing counter")
-            return 0
 
-    def increment_execution_time(self, name, execution_time):
-        try:
-            if name not in self.timer_schema:
-                raise ValueError(f"{name} is not an accepted counter for this module: f{self.timer_schema}")
-            with self.lock:
-                self.counts[name + ".c"] += 1
-                self.counts[name + ".t"] += execution_time
-                return execution_time
-        except Exception:  # Don't let increment fail anything.
-            log.exception("Incrementing counter")
-            return 0
 
 
 def export_metrics_once(name, schema, metrics, host=None, counter_type=None, config=None, redis=None):

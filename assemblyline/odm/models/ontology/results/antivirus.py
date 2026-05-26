@@ -26,8 +26,4 @@ class Antivirus(odm.Model):
                             "<li>`suspicious`: Antivirus deems suspicious</li>"
                             "<li>`malicious`: Antivirus deems malicious</li></ul>")
 
-    def get_oid(data: dict):
-        return f"antivirus_{get_dict_fingerprint_hash({key: data.get(key) for key in OID_PARTS})}"
 
-    def get_tag(data: dict):
-        return ".".join([data.get(key) for key in TAG_PARTS if data.get(key)])

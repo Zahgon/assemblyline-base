@@ -10,8 +10,6 @@ class MultiQueue(object):
     def delete(self, name):
         retry_call(self.c.delete, name)
 
-    def length(self, name):
-        return retry_call(self.c.llen, name)
 
     def pop(self, name, blocking=True, timeout=0):
         if blocking:
@@ -27,6 +25,3 @@ class MultiQueue(object):
         else:
             return json.loads(response)
 
-    def push(self, name, *messages):
-        for message in messages:
-            retry_call(self.c.rpush, name, json.dumps(message))

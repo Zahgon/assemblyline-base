@@ -30,12 +30,6 @@ class Chain(object):
         self.exception = exception
 
     def __call__(self, original):
-        def wrapper(*args, **kwargs):
-            try:
-                return original(*args, **kwargs)
-            except Exception as e:
-                wrapped = self.exception(str(e), e)
-                raise wrapped.with_traceback(exc_info()[2])
 
         wrapper.__name__ = original.__name__
         wrapper.__doc__ = original.__doc__
@@ -43,12 +37,6 @@ class Chain(object):
 
         return wrapper
 
-    def execute(self, func, *args, **kwargs):
-        try:
-            return func(*args, **kwargs)
-        except Exception as e:
-            wrapped = self.exception(str(e), e)
-            raise wrapped.with_traceback(exc_info()[2])
 
 
 class ChainAll:

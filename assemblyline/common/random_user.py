@@ -305,11 +305,3 @@ NOUNS = [
 ]
 
 
-def random_user(digits=2, delimiter="-"):
-    adjective = random.choice(ADJECTIVES)
-    noun = random.choice(NOUNS)
-    if digits > 0:
-        num = str(random.randrange(10 ** digits))
-        return f"{adjective}{delimiter}{noun}{delimiter}{num}"
-    else:
-        return f"{adjective}{delimiter}{noun}"

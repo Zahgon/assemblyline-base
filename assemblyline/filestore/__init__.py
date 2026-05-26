@@ -303,13 +303,3 @@ class FileStore(object):
                              dst_path, elapsed, len(transports))
         return transports
 
-    @elasticapm.capture_span(span_type='filestore')
-    def upload_batch(self, local_remote_tuples, location='all') -> list[Tuple[str, str, str]]:
-        failed_tuples = []
-        for (src_path, dst_path) in local_remote_tuples:
-            try:
-                self.upload(src_path, dst_path, location)
-            except Exception as ex:
-                trace = get_stacktrace_info(ex)
-                failed_tuples.append((src_path, dst_path, trace))
-        return failed_tuples

@@ -36,5 +36,3 @@ class DispatcherCommandMessage(odm.Model):
     kind: str = odm.Enum(values=list(MESSAGE_CLASSES.keys()), description="Kind of message")
     payload_data = odm.Any(description="Message payload")
 
-    def payload(self):
-        return MESSAGE_CLASSES[self.kind](self.payload_data)

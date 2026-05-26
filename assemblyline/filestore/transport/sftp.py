@@ -23,41 +23,6 @@ from assemblyline.filestore.transport.base import (
 )
 
 
-def reconnect_retry_on_fail(func):
-    def new_func(self, *args, **kwargs):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-
-            try:
-                if not self.sftp:
-                    self.sftp = pysftp.Connection(self.host,
-                                                  username=self.user,
-                                                  password=self.password,
-                                                  private_key=self.private_key,
-                                                  private_key_pass=self.private_key_pass,
-                                                  port=self.port,
-                                                  cnopts=self.cnopts)
-                return func(self, *args, **kwargs)
-            except SSHException:
-                pass
-
-            # The previous attempt at calling original func failed.
-            # Reset the connection and try again (one time).
-            if self.sftp:
-                self.sftp.close()   # Just best effort.
-
-            # The original func will reconnect automatically.
-            self.sftp = pysftp.Connection(self.host,
-                                          username=self.user,
-                                          password=self.password,
-                                          private_key=self.private_key,
-                                          private_key_pass=self.private_key_pass,
-                                          cnopts=self.cnopts)
-            return func(self, *args, **kwargs)
-
-    new_func.__name__ = func.__name__
-    new_func.__doc__ = func.__doc__
-    return new_func
 
 
 @ChainAll(TransportException)
@@ -94,17 +59,6 @@ class TransportSFTP(Transport):
                                       port=self.port,
                                       cnopts=self.cnopts)
 
-        def sftp_normalize(path):
-            # If they've provided an absolute path. Leave it a is.
-            if path.startswith('/'):
-                s = path
-            # Relative paths
-            elif '/' in path or len(path) != 64:
-                s = posixpath.join(self.base, path)
-            else:
-                s = posixpath.join(self.base, normalize_srl_path(path))
-            self.log.debug('sftp normalized: %s -> %s', path, s)
-            return s
 
         super(TransportSFTP, self).__init__(normalize=sftp_normalize, read_only=read_only)
 

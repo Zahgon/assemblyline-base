@@ -208,19 +208,6 @@ def load_roles_form_acls(acls, curRoles):
     return list(roles)
 
 
-def load_roles(types, curRoles):
-    # Check if we have current roles first
-    if curRoles:
-        return curRoles
-
-    # Otherwise load the roles from the user type
-    roles = set({})
-    for user_type in USER_TYPE_DEP:
-        if user_type in types:
-            roles = roles.union(USER_TYPE_DEP[user_type])
-
-    # Return roles as a list
-    return list(roles)
 
 
 @odm.model(index=False, store=False, description="Model of Apps used of OBO (On Behalf Of)")

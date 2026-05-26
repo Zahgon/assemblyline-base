@@ -55,25 +55,6 @@ def create_basic_data(log=None, ds=None, svc=True, sigs=True, safelist=True, res
         create_heuristics(ds, log=log)
 
 
-def create_extra_data(log=None, ds=None, fs=None):
-    ds = ds or forge.get_datastore()
-    fs = fs or forge.get_filestore()
-
-    log.info("\nCreating 10 Submissions...")
-    submissions = []
-    for _ in range(10):
-        s = create_submission(ds, fs, log=log)
-        submissions.append(s)
-
-    log.info("\n Creating 20 Workflows...")
-    workflows = create_workflows(ds, log=log)
-
-    log.info("\nCreating 50 Alerts...")
-    create_alerts(ds, submission_list=submissions, log=log, workflows=workflows)
-
-    log.info("\nGenerating statistics for signatures and heuristics...")
-    ds.calculate_signature_stats()
-    ds.calculate_heuristic_stats()
 
 
 if __name__ == "__main__":

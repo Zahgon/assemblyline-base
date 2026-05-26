@@ -26,81 +26,6 @@ from assemblyline.filestore.transport.base import (
 NORMALIZED = re.compile('[a-z0-9]/[a-z0-9]/[a-z0-9]/[a-z0-9]/[a-z0-9]{64}')
 
 
-def reconnect_retry_on_fail(func):
-    def new_func(self: TransportFTP, *args, **kwargs):
-        max_retry = 3
-        try_count = 0
-
-        while try_count < max_retry:
-            try:
-                if not self.ftp:
-                    if self.use_tls:
-                        self.ftp = ftplib.FTP_TLS()
-                        self.ftp.connect(self.host, port=self.port)
-                        self.ftp.auth()
-                        self.ftp.prot_p()
-
-                    else:
-                        self.ftp = ftplib.FTP()
-                        self.ftp.connect(self.host, port=self.port)
-
-                    self.ftp.login(self.user, self.password)
-                    self.ftp.sendcmd("TYPE I")
-                    try:
-                        self.ftp.voidcmd('site umask 002')
-                    except ftplib.Error:
-                        pass
-
-                return func(self, *args, **kwargs)
-            except ftplib.error_perm as e:
-                if str(e).startswith('550'):
-                    raise
-                msg = str(e) or "Unknown permission error"
-
-            except ftplib.error_temp as e:
-                msg = str(e) or "Unknown temporary error"
-
-            except ftplib.error_reply as e:
-                msg = str(e) or "Unknown reply error"
-
-            except ftplib.Error as e:
-                msg = str(e) or "Unknown FTP Error"
-
-            except socket.gaierror as e:
-                msg = str(e) or "Unknown DNS Error"
-
-            except IOError as e:
-                # May need to ignore other errors as well
-                if e.errno not in (errno.EPIPE, errno.ECONNRESET):
-                    raise
-                msg = "IOError #%s" % e.errno
-
-            # Prevent any stale connection errors to show up in the warnings
-            # as these error can happen often if the ftp connection is not used
-            # enough.
-            if msg.startswith('421') or msg.startswith('425') or msg == "IOError #32" or msg == "IOError #104":
-                self.log.info("FTP [%s]: %s" % (self.host, msg))
-            else:
-                self.log.warning("FTP [%s]: %s" % (self.host, msg))
-
-            # The previous attempt at calling original func failed.
-            # Reset the connection and try again.
-            try:
-                if self.ftp:
-                    self.ftp.close()  # Just best effort.
-            except ftplib.Error:
-                pass
-
-            time.sleep((2 ** try_count) / (2.00 ** (max_retry * 2)))
-
-            self.ftp = None
-            try_count += 1
-
-        raise TransportException("Max retries reach for function: %s(%s)" % (func.__name__, ", ".join(map(repr, args))))
-
-    new_func.__name__ = func.__name__
-    new_func.__doc__ = func.__doc__
-    return new_func
 
 
 @ChainAll(TransportException)
@@ -119,27 +44,10 @@ class TransportFTP(Transport):
         self.user: str = user
         self.use_tls: bool = use_tls
 
-        def ftp_normalize(path):
-            # If they've provided an absolute path. Leave it a is.
-            if path.startswith('/'):
-                s = path
-            # Relative paths
-            elif '/' in path or len(path) != 64:
-                s = posixpath.join(self.base, path)
-            else:
-                s = posixpath.join(self.base, normalize_srl_path(path))
-            self.log.debug('ftp normalized: %s -> %s', path, s)
-            return s
 
         super(TransportFTP, self).__init__(normalize=ftp_normalize, read_only=read_only)
 
-    @property
-    def ftp(self) -> Union[ftplib.FTP, ftplib.FTP_TLS]:
-        return self.ftp_objects.get(threading.current_thread(), None)
 
-    @ftp.setter
-    def ftp(self, value: Union[ftplib.FTP, ftplib.FTP_TLS]):
-        self.ftp_objects[threading.current_thread()] = value
 
     def __str__(self):
         out = 'ftp://{}@{}'.format(self.user, self.host)
@@ -248,26 +156,5 @@ class TransportFTP(Transport):
             self.ftp.rename(temppath, finalpath)
             assert (self.exists(dst_path))
 
-    def _denormalize(self, name):
-        if NORMALIZED.fullmatch(name):
-            return name.split('/')[-1]
-        return name
 
-    def list(self, prefix: Optional[str] = None) -> Iterable[str]:
-        for name in self._list(self.base, prefix, prefix):
-            yield self._denormalize(name)
 
-    def _list(self, path: str, dir_prefix: Optional[str], file_prefix: Optional[str]) -> Iterable[str]:
-        for (listed, facts) in self.ftp.mlsd(path, facts=['type']):
-            listed_path = os.path.join(path, listed)
-            if facts['type'] == 'dir':
-                if dir_prefix:
-                    if listed.startswith(dir_prefix) or dir_prefix.startswith(listed):
-                        for subfile in self._list(listed_path, dir_prefix[len(listed):], file_prefix):
-                            yield os.path.join(listed, subfile)
-                else:
-                    for subfile in self._list(listed_path, None, file_prefix):
-                        yield os.path.join(listed, subfile)
-            if facts['type'] == 'file':
-                if not file_prefix or listed.startswith(file_prefix) or not dir_prefix or listed.startswith(dir_prefix):
-                    yield listed

@@ -35,8 +35,4 @@ class Sandbox(odm.Model):
     sandbox_name = odm.Keyword(description="The name of the sandbox")
     sandbox_version = odm.Optional(odm.Keyword(), description="The version of the sandbox")
 
-    def get_oid(data: dict):
-        return f"sandbox_{get_dict_fingerprint_hash({key: flatten(data).get(key) for key in OID_PARTS})}"
 
-    def get_tag(data: dict):
-        return data['sandbox_name']
